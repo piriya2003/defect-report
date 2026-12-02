@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>สร้างรายงานจอเสีย (Word)</title>
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);--bg:#f5f7fb;--card:#fff;--ink:#1c2433;--mute:#5a6270;--line:#d5dbe6;--acc:#1f3a6b;--accink:#fff;--soft:#e8eef7}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#141a26;--card:#1d2535;--ink:#e8ecf4;--mute:#a3adc0;--line:#34405a;--acc:#7fa6e8;--accink:#0f1626;--soft:#26324a}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#141a26;--card:#1d2535;--ink:#e8ecf4;--mute:#a3adc0;--line:#34405a;--acc:#7fa6e8;--accink:#0f1626;--soft:#26324a}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif}
+main{max-width:760px;margin:0 auto;padding:16px 14px 110px}
+h1{font-size:1.35rem;margin:6px 0 4px;color:var(--acc)}
+.sub{color:var(--mute);margin:0 0 14px;font-size:.92rem}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:12px}
+label.f{display:block;font-size:.85rem;color:var(--mute);margin-bottom:4px}
+input[type=text],input[type=number],input[type=date]{width:100%;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:inherit}
+.top{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.btn{display:inline-block;padding:10px 14px;border-radius:9px;border:1px solid var(--acc);background:transparent;color:var(--acc);font:inherit;font-weight:600;cursor:pointer;text-align:center}
+.btn.p{background:var(--acc);color:var(--accink)}
+.btn:disabled{opacity:.45;cursor:default}
+.row h3{margin:0 0 8px;font-size:.95rem;color:var(--acc)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px}
+.ph{display:flex;align-items:center;gap:10px;margin-top:10px}
+.ph img{width:64px;height:48px;object-fit:cover;border-radius:6px;border:1px solid var(--line)}
+.ph span{font-size:.85rem;color:var(--mute)}
+.bar{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:10px 14px calc(10px + env(safe-area-inset-bottom,0px));display:flex;gap:10px;align-items:center;justify-content:space-between}
+.bar .st{font-size:.85rem;color:var(--mute);flex:1}
+.hide{display:none}
+</style>
+</head>
+<body>
+<main>
+  <h1>สร้างรายงานจอเสีย → ไฟล์ Word</h1>
+  <p class="sub">พิมพ์จำนวนจอ แล้วช่องกรอกซีเรียลกับช่องใส่รูปจะขึ้นมาเท่าจำนวนนั้นเอง</p>
+  <div class="card">
+    <div class="top">
+      <div><label class="f" for="date">วันที่ตรวจ</label><input type="date" id="date"></div>
+      <div><label class="f" for="qty">จำนวนจอที่เสีย</label><input type="number" id="qty" min="1" max="200" inputmode="numeric" placeholder="เช่น 30"></div>
+    </div>
+    <div style="margin-top:12px">
+      <label class="btn">เลือกรูปทั้งหมดทีเดียว<input type="file" id="bulk" accept="image/*" multiple hidden></label>
+      <div class="sub" style="margin:6px 0 0">รูปจะเรียงใส่เครื่องที่ 1, 2, 3 ตามชื่อไฟล์ จะเปลี่ยนรูปทีละเครื่องภายหลังก็ได้</div>
+    </div>
+  </div>
+  <div id="rows"></div>
+</main>
+<div class="bar">
+  <div class="st" id="st">ใส่จำนวนจอเพื่อเริ่ม</div>
+  <button class="btn p" id="go" disabled>สร้างไฟล์ Word</button>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/docx@7.8.2/build/index.js"></script>
+<script>
+const $ = s => document.querySelector(s);
+const KEY = 'defect-report-v1';
+let rows = [];
+
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify({ d: $('#date').value, q: $('#qty').value, r: rows.map(x => ({ u: x.u, p: x.p, b: x.b })) })); } catch (e) {}
+}
+function status() {
+  const n = rows.length;
+  const miss = rows.filter(x => !x.u || !x.p || !x.b).length;
+  const noImg = rows.filter(x => !x.img).length;
+  $('#go').disabled = n < 1;
+  $('#st').textContent = n < 1 ? 'ใส่จำนวนจอเพื่อเริ่ม' : `${n} เครื่อง · ซีเรียลยังไม่ครบ ${miss} · ยังไม่มีรูป ${noImg}`;
+}
+function setQty(n) {
+  n = Math.max(0, Math.min(200, n | 0));
+  while (rows.length < n) rows.push({ u: '', p: '', b: '', img: null });
+  rows.length = n;
+  render(); save();
+}
+function render() {
+  const box = $('#rows'); box.textContent = '';
+  rows.forEach((x, i) => {
+    const c = document.createElement('div'); c.className = 'card row';
+    const h = document.createElement('h3'); h.textContent = 'เครื่องที่ ' + (i + 1); c.appendChild(h);
+    const g = document.createElement('div'); g.className = 'grid';
+    [['u', 'Unit S/N'], ['p', 'Panel S/N'], ['b', 'Barcode S/N']].forEach(([k, ph]) => {
+      const inp = document.createElement('input'); inp.type = 'text'; inp.placeholder = ph; inp.value = x[k];
+      inp.autocapitalize = 'characters'; inp.autocomplete = 'off';
+      inp.oninput = () => { x[k] = inp.value.trim(); save(); status(); };
+      g.appendChild(inp);
+    });
+    c.appendChild(g);
+    const ph = document.createElement('div'); ph.className = 'ph';
+    if (x.img) { const im = document.createElement('img'); im.src = x.img.url; ph.appendChild(im); }
+    const lb = document.createElement('label'); lb.className = 'btn'; lb.textContent = x.img ? 'เปลี่ยนรูป' : 'เลือกรูป';
+    const fi = document.createElement('input'); fi.type = 'file'; fi.accept = 'image/*'; fi.hidden = true;
+    fi.onchange = async () => { if (fi.files[0]) { x.img = await toImg(fi.files[0]); render(); status(); } };
+    lb.appendChild(fi); ph.appendChild(lb);
+    c.appendChild(ph); box.appendChild(c);
+  });
+  status();
+}
+async function toImg(file) {
+  const bmp = await createImageBitmap(file);
+  const k = Math.min(1, 1100 / bmp.width), w = Math.round(bmp.width * k), h = Math.round(bmp.height * k);
+  const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+  cv.getContext('2d').drawImage(bmp, 0, 0, w, h);
+  const blob = await new Promise(r => cv.toBlob(r, 'image/jpeg', 0.82));
+  return { buf: new Uint8Array(await blob.arrayBuffer()), w, h, url: URL.createObjectURL(blob) };
+}
+$('#qty').oninput = e => setQty(parseInt(e.target.value, 10) || 0);
+$('#date').oninput = save;
+$('#bulk').onchange = async e => {
+  const fs = [...e.target.files].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  if (!fs.length) return;
+  if (!rows.length) { $('#qty').value = fs.length; setQty(fs.length); }
+  $('#st').textContent = 'กำลังใส่รูป…';
+  for (let i = 0; i < fs.length && i < rows.length; i++) rows[i].img = await toImg(fs[i]);
+  render();
+  if (fs.length > rows.length) $('#st').textContent = `ใส่ได้ ${rows.length} รูปแรก (เลือกมา ${fs.length} รูป ถ้าต้องการเพิ่มให้แก้จำนวนจอ)`;
+  e.target.value = '';
+};
+
+async function make() {
+  const { Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell, ImageRun, WidthType, ShadingType, BorderStyle, AlignmentType, HeadingLevel, PageBreak, VerticalAlign } = docx;
+  const N = rows.length, W = 9906, F = 'Arial', NAVY = '1F3A6B', LIGHT = 'E8EEF7', GRID = 'C9D1DD', GREY = '5A6270';
+  const d = $('#date').value ? new Date($('#date').value + 'T00:00:00') : new Date();
+  const DATE = d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+  const bd = { style: BorderStyle.SINGLE, size: 4, color: GRID }, B = { top: bd, bottom: bd, left: bd, right: bd };
+  const r = (t, o = {}) => new TextRun({ text: t, font: F, size: 19, ...o });
+  const P = (kids, o = {}) => new Paragraph({ children: kids, ...o });
+  const cell = (kids, w, fill) => new TableCell({ width: { size: w, type: WidthType.DXA }, borders: B, verticalAlign: VerticalAlign.CENTER, margins: { top: 90, bottom: 90, left: 110, right: 110 }, shading: fill ? { type: ShadingType.CLEAR, color: 'auto', fill } : undefined, children: kids });
+  const h = t => new Paragraph({ heading: HeadingLevel.HEADING_1, spacing: { before: 280, after: 120 }, border: { bottom: { style: BorderStyle.SINGLE, size: 8, color: NAVY, space: 3 } }, children: [r(t, { size: 26, bold: true, color: NAVY })] });
+  const kv = a => new Table({ width: { size: W, type: WidthType.DXA }, columnWidths: [2550, W - 2550], rows: a.map(([k, v]) => new TableRow({ children: [cell([P([r(k, { bold: true })])], 2550, LIGHT), cell([P([r(v)])], W - 2550)] })) });
+
+  const ch = [];
+  ch.push(P([r('Defective Equipment Report', { size: 48, bold: true, color: NAVY })], { spacing: { after: 80 } }));
+  ch.push(P([r('Display Colour Distortion | SGDATAPOS POS | INNOLUX G150XGE-L04', { size: 21, color: GREY })], { spacing: { after: 100 } }));
+  ch.push(P([r('Inspection date: ', { bold: true }), r(DATE)], { spacing: { after: 120 } }));
+  ch.push(P([r('Summary: ', { bold: true }), r(`${N} POS units show colour distortion on the display. No physical damage was found; the fault is in the LCD panel itself. We request a warranty claim / replacement for all ${N} panels.`)],
+    { spacing: { before: 60, after: 60, line: 276 }, shading: { type: ShadingType.CLEAR, color: 'auto', fill: LIGHT }, indent: { left: 100, right: 100 } }));
+  ch.push(h('1. Inspection Details'));
+  ch.push(kv([['Inspection date', DATE], ['Quantity', `${N} units`], ['Symptom', 'Display colour distortion'], ['Physical condition', 'No cracks or external damage'], ['Warranty status', 'Warranty claim requested']]));
+  ch.push(h('2. Panel Information'));
+  ch.push(kv([['Product', 'SGDATAPOS POS terminal'], ['Panel manufacturer', 'INNOLUX'], ['Panel model', 'G150XGE-L04'], ['Revision', 'Rev. C4'], ['Panel size', '15 inch'], ['Touch controller board', 'XS2511C3P1_Plus_v1 (ZOX)']]));
+  ch.push(h('3. Affected Units'));
+  const cw = [680, 1750, 2400, 3150, 1926];
+  const trs = [new TableRow({ tableHeader: true, children: ['No.', 'Unit S/N (POS)', 'Panel S/N (INNOLUX)', 'Barcode S/N', 'Symptom'].map((t, i) => cell([P([r(t, { bold: true, color: 'FFFFFF' })])], cw[i], NAVY)) })];
+  rows.forEach((x, i) => trs.push(new TableRow({ cantSplit: true, children: [String(i + 1), x.u, x.p, x.b, 'Colour distortion'].map((t, j) => cell([P([r(t)])], cw[j])) })));
+  ch.push(new Table({ width: { size: W, type: WidthType.DXA }, columnWidths: cw, rows: trs }));
+  ch.push(h('4. Requested Action'));
+  [`Approve a warranty claim for the ${N} INNOLUX G150XGE-L04 Rev. C4 panels listed above.`, 'Arrange replacement panels or advise the RMA / return procedure.', 'Photos of the display showing the colour fault during operation can be provided on request.']
+    .forEach((t, i) => ch.push(P([r(`${i + 1}.  ${t}`)], { spacing: { after: 60 }, indent: { left: 360, hanging: 360 } })));
+
+  const imgs = rows.map((x, i) => ({ ...x, n: i + 1 })).filter(x => x.img);
+  const pc = x => {
+    let w = 290, hh = Math.round(290 * x.img.h / x.img.w);
+    if (hh > 218) { hh = 218; w = Math.round(218 * x.img.w / x.img.h); }
+    return new TableCell({ width: { size: W / 2, type: WidthType.DXA }, borders: B, margins: { top: 120, bottom: 120, left: 110, right: 110 }, children: [
+      P([new ImageRun({ data: x.img.buf, type: 'jpg', transformation: { width: w, height: hh } })], { alignment: AlignmentType.CENTER, spacing: { after: 60 } }),
+      P([r(`No. ${x.n} — Panel S/N `, { bold: true }), r(x.p)], { alignment: AlignmentType.CENTER }),
+      ...(x.u ? [P([r('Unit S/N ' + x.u)], { alignment: AlignmentType.CENTER })] : [])] });
+  };
+  for (let g = 0; g < imgs.length; g += 6) {
+    ch.push(P([new PageBreak()]));
+    if (g === 0) ch.push(h('Appendix: Panel Label Photos'));
+    const grp = imgs.slice(g, g + 6), tr2 = [];
+    for (let k = 0; k < grp.length; k += 2)
+      tr2.push(new TableRow({ cantSplit: true, children: [pc(grp[k]), grp[k + 1] ? pc(grp[k + 1]) : new TableCell({ width: { size: W / 2, type: WidthType.DXA }, borders: B, children: [P([])] })] }));
+    ch.push(new Table({ width: { size: W, type: WidthType.DXA }, columnWidths: [W / 2, W / 2], rows: tr2 }));
+  }
+  const doc = new Document({ creator: '', title: 'Defective Equipment Report', styles: { default: { document: { run: { font: F, size: 19 } } } },
+    sections: [{ properties: { page: { size: { width: 11906, height: 16838 }, margin: { top: 850, bottom: 800, left: 1000, right: 1000 } } }, children: ch }] });
+  return docx.Packer.toBlob(doc);
+}
+
+$('#go').onclick = async () => {
+  const btn = $('#go'), old = $('#st').textContent;
+  btn.disabled = true; $('#st').textContent = 'กำลังสร้างไฟล์…';
+  try {
+    const blob = await make();
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `Defective_Equipment_Report_${rows.length}_Units.docx`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    $('#st').textContent = 'บันทึกไฟล์แล้ว';
+  } catch (e) {
+    $('#st').textContent = 'สร้างไฟล์ไม่สำเร็จ: ' + ((e && e.message) || e);
+  } finally { btn.disabled = rows.length < 1; }
+};
+
+(function init() {
+  $('#date').value = new Date().toISOString().slice(0, 10);
+  try {
+    const s = JSON.parse(localStorage.getItem(KEY) || 'null');
+    if (s) { if (s.d) $('#date').value = s.d; if (s.q) { $('#qty').value = s.q; rows = (s.r || []).map(x => ({ u: x.u || '', p: x.p || '', b: x.b || '', img: null })); } }
+  } catch (e) {}
+  render();
+})();
+</script>
+</body>
+</html>
